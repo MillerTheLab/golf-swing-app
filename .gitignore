@@ -1,0 +1,7 @@
+node_modules
+dist
+public/pose/vision_wasm_internal.*
+.env
+.env.*
+*.tgz
+*.log
