@@ -11,6 +11,7 @@ export interface Profile {
   thought: string; beat: string[]; explain: string; summary: string;
   /** what the videos showed, checked against the model by a test: inches */ seen: { headTop: number; hipsTop: number; hipsBall: number };
   fixes: Fix[];
+  /** what each swing thought did, newest first */ tries?: { thought: string; better: string; still: string }[];
   /** a golfer they are copying: what was measured on both, and a routine */
   model?: { name: string; note: string; compare: [label: string, you: string, them: string][]; routine: { name: string; size: Size; steps: string; pass: string }[] };
 }

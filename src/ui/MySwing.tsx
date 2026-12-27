@@ -23,7 +23,7 @@ export function MySwing() {
   const show = (i: number) => showFault(MY_STEPS[i].id);
   useEffect(() => { useUI.setState({ view: 'line', inset: 'face' }); }, []);
   useEffect(() => show(mine), [mine]);
-  const names = ['Your swing now', ...me.fixes.map(f => f.name)], fix = mine > 0 ? me.fixes[mine - 1] : null, using = data.thought?.text === me.thought;
+  const names = ['Your usual swing', ...me.fixes.map(f => f.name)], fix = mine > 0 ? me.fixes[mine - 1] : null, using = data.thought?.text === me.thought;
   const you = numbers(0), here = numbers(mine), ref = numbers(last);
   const level = (n: number) => n < -8 ? 'past level' : n < 5 ? 'level' : n < 18 ? 'just short of level' : 'short of level', turned = (n: number) => n < 12 ? 'barely' : n < 25 ? 'partly' : 'clearly';
   const rows: [string, (n: typeof you) => string][] = [
@@ -34,6 +34,8 @@ export function MySwing() {
       <p className="beat">{me.beat.map(b => <b key={b}>{b}</b>)}</p>
       <p>{w(me.explain).split('**').map((x, i) => i % 2 ? <strong key={i}>{x}</strong> : x)}</p>
       <div>{using ? <span className="tag">Your swing thought</span> : <button className="btn solid" onClick={() => setThought({ text: me.thought, stageId: 'top', since: today() })}>Make this my swing thought</button>}</div></section>
+    {me.tries && <><h3 className="big">What each thought did</h3>
+      <ul className="routine tries">{me.tries.map(t => <li key={t.thought}><b>{w(t.thought)}</b><p><i>Better: </i>{w(t.better)}</p><p><i>Still there: </i>{w(t.still)}</p></li>)}</ul></>}
     {me.model && <><h3 className="big">You and {me.model.name}</h3>
       <table className="mine"><thead><tr><td /><th scope="col">You</th><th scope="col">The coach</th></tr></thead><tbody>{me.model.compare.map(([l, a, b]) => <tr key={l}><th scope="row">{l}</th><td>{a}</td><td>{b}</td></tr>)}</tbody></table>
       <p className="note">{w(me.model.note)}</p></>}
