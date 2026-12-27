@@ -5,12 +5,14 @@ import { STAGES } from '../content/stages';
 import { DRILLS, FREE, LEVELS, PASS, RANGE_PLAN, SET, verdict, type Item } from '../content/practice';
 import { showDemo, showFault, resetDemo, useUI, type Prac } from '../store';
 import { today, useMemory } from '../coach/memory';
+import { MINE } from '../content/mine';
+import { MySwing } from './MySwing';
 import { Ladder } from './Ladder';
 import { Seg, useSide } from './bits';
 
-const LISTS: Record<Prac, Item[]> = { ladder: [], bucket: BEATS, free: FREE, drills: DRILLS, build: LEVELS };
+const LISTS: Record<Prac, Item[]> = { mine: [], ladder: [], bucket: BEATS, free: FREE, drills: DRILLS, build: LEVELS };
 const INTRO: Record<Prac, string> = {
-  bucket: '', ladder: '',
+  mine: '', bucket: '', ladder: '',
   free: 'Body first with your arms folded, then palms together, then the whole swing. You need a spot on the floor to look at, and a mirror or phone helps.',
   drills: 'One drill for each part of the swing. Pick the part that’s giving you trouble and leave the rest for another day.',
   build: `Hit ${SET} balls at each level. Move up at ${PASS} clean strikes. The swing gets longer or quicker, never both at once.`,
@@ -18,11 +20,11 @@ const INTRO: Record<Prac, string> = {
 export function Practice() {
   const { prac, set } = useUI(); useEffect(() => resetDemo, []);
   return <div className="panel">
-    <div className="kinds"><Seg label="Practice type" value={prac} options={[['bucket', 'One picture'], ['ladder', 'Stand, bow, club'], ['free', 'No club'], ['drills', 'Drills'], ['build', 'Half to full']]} onChange={p => set({ prac: p })} /></div>
-    {prac === 'ladder' ? <Ladder /> : <Moves prac={prac} />}
+    <div className="kinds"><Seg label="Practice type" value={prac} options={[...(MINE ? [['mine', 'My swing'] as [Prac, string]] : []), ['bucket', 'One picture'], ['ladder', 'Stand, bow, club'], ['free', 'No club'], ['drills', 'Drills'], ['build', 'Half to full']]} onChange={p => set({ prac: p })} /></div>
+    {prac === 'mine' && MINE ? <MySwing /> : prac === 'ladder' || prac === 'mine' ? <Ladder /> : <Moves prac={prac} />}
   </div>;
 }
-function Moves({ prac }: { prac: Exclude<Prac, 'ladder'> }) {
+function Moves({ prac }: { prac: Exclude<Prac, 'ladder' | 'mine'> }) {
   const w = useSide(), { pick, set } = useUI(), { data, setThought, edit } = useMemory();
   const list = LISTS[prac], i = prac === 'build' ? Math.min(data.ladder?.level ?? 0, LEVELS.length - 1) : pick[prac], it = list[i];
   useEffect(() => { showDemo(it.demo); }, [it]);

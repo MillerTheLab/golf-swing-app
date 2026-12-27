@@ -1,4 +1,5 @@
 import type { FaultMotion } from '../biomech/solver';
+import { MY_STEPS, type Shown } from './mine';
 import type { View } from '../store';
 import type { MissId } from './types';
 
@@ -131,5 +132,6 @@ export const FAULTS: Fault[] = [
     ball: 'It could go anywhere. The strike changes from swing to swing.', miss: ['shank', 'thin'], instead: 'fi-photo',
     motion: { ch: { pz: [[1.05, 0], [1.3, .06], [1.6, .12], [1.85, .15]], cb: [[1.1, 0], [1.4, 16], [1.85, 28]], pb: [[1.1, 0], [1.5, 10], [1.85, 14]], px: [[1.05, 0], [1.6, .05], [1.85, .08]] } } },
 ];
-export const faultById = (id: string | null) => FAULTS.find(f => f.id === id);
+/** Mistakes, and the steps of the golfer's own swing, which are shown the same way. */
+export const faultById = (id: string | null): Shown | undefined => FAULTS.find(f => f.id === id) ?? MY_STEPS.find(f => f.id === id);
 export const faultsAt = (stageId: string) => FAULTS.filter(f => f.stageId === stageId).sort((a, b) => a.n - b.n);

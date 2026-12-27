@@ -21,7 +21,7 @@ export function Viewer() {
     <Suspense fallback={<p className="loading">Loading the 3D golfer…</p>}><Stage3D /></Suspense>
     <div className="views"><Seg label="Camera" value={ui.view} options={VIEWS} onChange={pick} /></div>
     <button className="inset" style={{ width: ib.w, height: ib.h, right: ib.m, top: ib.m }} onClick={swap} aria-label={`Swap to ${name(ui.inset)} view`}><span>{name(ui.inset)}</span></button>
-    {ui.fault && <div className={`iso ${ui.fixed ? 'ok' : 'wrong'}`}><Seg label="Compare" value={ui.fixed ? 'right' : 'wrong'} options={[['wrong', 'Mistake'], ['right', 'Done right']]} onChange={v => showFault(ui.fault!, v === 'right')} /><button onClick={closeFault}>Close</button></div>}
+    {ui.fault && <div className={`iso ${ui.fixed ? 'ok' : 'wrong'}`}><Seg label="Compare" value={ui.fixed ? 'right' : 'wrong'} options={ui.fault.startsWith('mine-') ? [['wrong', ui.mine ? 'With this fix' : 'Your swing'], ['right', 'Proper']] : [['wrong', 'Mistake'], ['right', 'Done right']]} onChange={v => showFault(ui.fault!, v === 'right')} /><button onClick={closeFault}>Close</button></div>}
     {(ui.mode !== 'club' || ui.upright) && !ui.fault && !ui.part && !ui.solo && <p className="iso">{ui.upright && 'Standing tall. '}{{ club: 'With the club', palms: 'No club, palms together', crossed: 'No club, arms folded', bucket: 'Heavy bucket' }[ui.mode]}{ui.tab !== 'practice' && <button onClick={() => ui.set({ mode: 'club', upright: false })}>Back to normal</button>}</p>}
     {(ui.part || ui.solo) && <p className="iso">{ui.part && partById(ui.part)!.name}{ui.solo && ' · everything else held still'} <button onClick={() => ui.set({ part: null, solo: null, isolate: false })}>Show all</button></p>}
     <div className={`tools ${tools ? 'open' : ''}`}>

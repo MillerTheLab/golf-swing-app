@@ -83,3 +83,4 @@ input[type=range]{appearance:none;width:100%;height:28px;background:none;margin:
 @media(max-width:480px){div.iso{bottom:auto;top:52px;left:8px;flex-wrap:nowrap;max-width:calc(100% - 144px);flex-direction:column;align-items:stretch;gap:3px}div.iso>button{margin:0}}
 @media(max-width:380px){.controls{gap:4px}.controls .play{width:46px}}
 @media(prefers-reduced-motion:no-preference){.think{animation:p 1.4s infinite alternate}@keyframes p{to{opacity:.4}}}
+table.mine{width:100%;border-collapse:collapse;font-size:15px}.mine th,.mine td{text-align:left;padding:8px 8px 8px 0;border-top:1px solid var(--line);vertical-align:top}.mine thead th,.mine thead td{border-top:0;font-size:14px;color:var(--soft)}.mine tbody th{font-weight:500}.mine td{font-weight:700}.mine th:last-child,.mine td:last-child{padding-right:0}

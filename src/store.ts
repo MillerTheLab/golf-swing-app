@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { PartId } from './content/types';
 import type { Demo, Prop } from './content/practice';
 import type { Posture } from './content/posture';
+import { MINE } from './content/mine';
 import { faultById } from './content/faults';
 import type { Mode, Size, Solo } from './biomech/solver';
 import { SWING_END } from './biomech/keys';
@@ -9,7 +10,7 @@ import { STAGES } from './content/stages';
 
 export type View = 'eyes' | 'face' | 'line' | 'rear' | 'free';
 export type Tab = 'lesson' | 'practice' | 'body' | 'coach' | 'video' | 'me';
-export type Prac = 'bucket' | 'ladder' | 'free' | 'drills' | 'build';
+export type Prac = 'mine' | 'bucket' | 'ladder' | 'free' | 'drills' | 'build';
 export type Look = 'body' | 'xray' | 'muscle';
 export interface Layers { path: boolean; plane: boolean; pressure: boolean; face: boolean }
 
@@ -17,7 +18,7 @@ interface UI {
   tab: Tab; stage: number; view: View; inset: View; look: Look; layers: Layers;
   part: PartId | null; isolate: boolean; hidden: PartId[]; solo: Solo;
   speed: number; loop: 'swing' | 'stage' | 'window'; playing: boolean;
-  mode: Mode; size: Size; step: boolean; upright: boolean; rung: number; posture: Posture; prop: Prop | null; win: [number, number]; prac: Prac;
+  mode: Mode; size: Size; step: boolean; upright: boolean; rung: number; mine: number; posture: Posture; prop: Prop | null; win: [number, number]; prac: Prac;
   /** mistake being shown, and whether the golfer is currently doing it right for comparison */ fault: string | null; fixed: boolean; ghost: boolean; pick: { bucket: number; free: number; drills: number };
   set: (p: Partial<UI>) => void;
   toggleLayer: (k: keyof Layers) => void;
@@ -27,7 +28,7 @@ export const useUI = create<UI>((set) => ({
   tab: 'lesson', stage: 0, view: 'eyes', inset: 'face', look: 'body',
   layers: { path: true, plane: false, pressure: false, face: false },
   part: null, isolate: false, hidden: [], solo: null, speed: .25, loop: 'swing', playing: false,
-  mode: 'club', size: 'full', step: false, upright: false, rung: 0, posture: 'tall', prop: null, win: [0, SWING_END], prac: 'bucket', fault: null, fixed: false, ghost: true, pick: { bucket: 0, free: 0, drills: 0 },
+  mode: 'club', size: 'full', step: false, upright: false, rung: 0, mine: 0, posture: 'tall', prop: null, win: [0, SWING_END], prac: MINE ? 'mine' : 'bucket', fault: null, fixed: false, ghost: true, pick: { bucket: 0, free: 0, drills: 0 },
   set: p => set(p),
   toggleLayer: k => set(s => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
   toggleHidden: p => set(s => ({ hidden: s.hidden.includes(p) ? s.hidden.filter(x => x !== p) : [...s.hidden, p] })),
@@ -86,7 +87,7 @@ export function resetDemo() { useUI.setState({ fault: null, fixed: false, mode: 
 export const swingOptions = (s = useUI.getState()) => ({ mode: s.mode, size: s.size, step: s.step, upright: s.upright, fault: s.fault && !s.fixed ? faultById(s.fault)!.motion : undefined });
 /** Perform a mistake, or the same moment done right, looping over the part of the swing that matters. */
 export function showFault(id: string, fixed = false) {
-  const f = faultById(id)!, s = useUI.getState(), stay = s.fault === id;
+  const f = faultById(id)!, s = useUI.getState(), mine = id.startsWith('mine-'), stay = s.fault === id || mine;
   resetDemo();
   useUI.setState({ fault: id, fixed, stage: STAGES.findIndex(x => x.id === f.stageId), solo: null, part: null, isolate: false, win: f.win, loop: 'window', ...(stay ? {} : { view: f.view, inset: f.view === 'eyes' ? 'face' : 'eyes' }) });
   play('window');

@@ -1,5 +1,6 @@
 import { ALL_FEELS, feelById, STAGES, stageById } from '../content/stages';
 import { PICTURE } from '../content/bucket';
+import { MINE } from '../content/mine';
 import { FAULTS } from '../content/faults';
 import { PARTS } from '../content/parts';
 import { MISSES, type Miss } from '../content/misses';
@@ -88,7 +89,7 @@ How you teach
 The app's one master picture, "${PICTURE.name}": ${PICTURE.story} Rhythm: ${PICTURE.beat.join(', ')}. The clubface is the open end of the bucket. The Practice tab's "Stand, bow, club" section shows every stage standing upright, then bowed over, then with a club; use it to find where a movement breaks down. Refer back to the picture whenever it explains the fix. Its limits: it feels as if the lead arm goes down the target line but it really curves inward; it can tempt them to squeeze, slide or look up early.
 
 What you remember about them
-${memoryBrief(m)}
+${memoryBrief(m)}${MINE ? `\n- ${MINE.summary}` : ''}
 
 On their screen now: ${screen}
 
