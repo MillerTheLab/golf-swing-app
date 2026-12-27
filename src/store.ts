@@ -84,7 +84,7 @@ export function showDemo(d: Demo) {
 }
 export function resetDemo() { useUI.setState({ fault: null, fixed: false, mode: 'club', size: 'full', step: false, upright: false, prop: null, win: [0, SWING_END], loop: 'swing' }); }
 /** The three things that change the shape of the swing, as the solver wants them. */
-export const swingOptions = (s = useUI.getState()) => ({ mode: s.mode, size: s.size, step: s.step, upright: s.upright, fault: s.fault && !s.fixed ? faultById(s.fault)!.motion : undefined });
+export const swingOptions = (s = useUI.getState()) => ({ mode: s.mode, size: s.size, step: s.step, upright: s.upright, fault: s.fault ? faultById(s.fault)![s.fixed ? 'target' : 'motion'] : undefined });
 /** Perform a mistake, or the same moment done right, looping over the part of the swing that matters. */
 export function showFault(id: string, fixed = false) {
   const f = faultById(id)!, s = useUI.getState(), mine = id.startsWith('mine-'), stay = s.fault === id || mine;

@@ -50,6 +50,7 @@ describe('coach', () => {
     if (!MINE) return;
     const hit = solve(T_IMPACT).j.clubhead, n = numbers(0);
     expect(Math.abs(n.headTop - MINE.seen.headTop)).toBeLessThan(.75); expect(Math.abs(n.hipsTop - MINE.seen.hipsTop)).toBeLessThan(.75); expect(Math.abs(n.hipsBall - MINE.seen.hipsBall)).toBeLessThan(.75);
+    expect(MY_STEPS.at(-1)!.motion).toBe(MY_STEPS[0].target);
     for (const s of MY_STEPS) { for (let t = 0; t < 2.15; t += .01) expect(solve(t, null, { fault: s.motion }).strain, `${s.id} t=${t}`).toBeLessThan(.02); expect(solve(T_IMPACT, null, { fault: s.motion }).j.clubhead.distanceTo(hit)).toBeLessThan(.01); }
   });
   it('compares all three postures at every stage, in order', () => { expect(RUNGS.map(r => r.stageId)).toEqual(STAGES.map(s => s.id)); });

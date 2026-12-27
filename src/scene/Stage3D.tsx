@@ -76,7 +76,7 @@ function Swing() {
     clock.tick(dt);
     const t = clock.t, s = useUI.getState(), pose = solve(t, s.solo, swingOptions(s)); rig.update(pose, s.stage);
     const wrong = s.fault && !s.fixed ? faultById(s.fault) : undefined;
-    right.root.visible = !!wrong && s.ghost; if (right.root.visible) right.update(solve(t, null, { upright: s.upright }), s.stage);
+    right.root.visible = !!wrong && s.ghost && wrong.motion !== wrong.target; if (right.root.visible) right.update(solve(t, null, { upright: s.upright, fault: wrong!.target }), s.stage);
     // ball flight: simple ballistic arc, only for the real (unfrozen) swing
     const fl = wrong?.flight, pace = CARRY[s.size] * (fl?.pace ?? 1), f = s.solo ? 0 : Math.max(0, t - T_IMPACT) * pace; const b = ball.current!;
     b.position.set(BALL.x + 46 * f, BALL.y + (fl?.up ?? 17) * f - 4.9 * f * f, BALL.z + (fl ? fl.side * f + fl.curve * f * f : 0)); b.visible = s.mode === 'club' && !s.upright && f < 1.2 && b.position.y > 0;
@@ -101,7 +101,7 @@ function Swing() {
   const samples = useMemo(() => Array.from({ length: 700 }, (_, i) => solve(i / 699 * SWING_END, solo, opts)), [solo, opts]);
   const track = (j: JointName, a: number, b: number) => samples.filter(p => p.t >= a - 1e-6 && p.t <= b + 1e-6).map(p => p.j[j]);
   const shown = faultId ? faultById(faultId) : undefined;
-  const ideal = useMemo(() => shown ? Array.from({ length: 300 }, (_, i) => solve(shown.win[0] + i / 299 * (shown.win[1] - shown.win[0]), null, { upright }).j.clubhead) : [], [shown, upright]);
+  const ideal = useMemo(() => shown ? Array.from({ length: 300 }, (_, i) => solve(shown.win[0] + i / 299 * (shown.win[1] - shown.win[0]), null, { upright, fault: shown.target }).j.clubhead) : [], [shown, upright]);
   const trails = part ? partById(part)!.trails : [];
   const [w0, w1] = [STAGES[Math.max(0, stage - 1)].t, STAGES[Math.max(1, stage)].t];
   const planeQ = useMemo(() => {
@@ -119,7 +119,7 @@ function Swing() {
       </>}
       {layers.path && shown && <>
         <Line points={ideal} color="#3fa9f5" lineWidth={fixed ? 3.6 : 2.4} transparent opacity={.85} />
-        {!fixed && <Line points={track('clubhead', ...shown.win)} color="#e5352b" lineWidth={3.6} />}
+        {!fixed && shown.motion !== shown.target && <Line points={track('clubhead', ...shown.win)} color="#e5352b" lineWidth={3.6} />}
       </>}
       {layers.path && !part && !bare && !shown && <>
         <Line points={track('clubhead', 0, .88)} color="#3fa9f5" lineWidth={2.4} transparent opacity={.75} />

@@ -268,7 +268,7 @@ export function solve(t: number, solo: Solo = null, { mode = 'club', size = 'ful
   const glide = scapAt(solo === 'legs' || solo === 'torso' || solo === 'wrists' ? 0 : t);
   const leadHand = s.lead.clone().addScaledVector(arm, ARM * (mode === 'palms' ? reach - .012 : mode === 'bucket' ? Math.min(.905, reach * .76 + .15 * Math.max(0, Math.min(1, (t - 1.09) / .10)) ) : reach) + glide);
   const keep = wrong ? wrong.hands(t) : 0;
-  if (keep > 0) { leadHand.lerp(solve(t, solo, { mode, size, step, upright }).j.leadHand, keep); const d = leadHand.clone().sub(s.lead); if (d.length() > ARM) leadHand.copy(s.lead).addScaledVector(d.normalize(), ARM); }
+  if (keep > 0) { leadHand.lerp(solve(t, solo, { mode, size, step, upright }).j.leadHand, keep); const d = leadHand.clone().sub(s.lead); const far = ARM + glide; if (d.length() > far) leadHand.copy(s.lead).addScaledVector(d.normalize(), far); }
   s.lead.addScaledVector(arm, glide);
   const grip = leadHand.clone().addScaledVector(shaft, HAND_SPLIT);
   let trailHand = grip.clone().addScaledVector(shaft, HAND_SPLIT);
