@@ -6,9 +6,11 @@ import type { Fault } from './faults';
  * Personal data: it lives in `mine.local.ts`, which git ignores. Without that file the "My swing" section is hidden.
  */
 export interface Fix { id: string; name: string; stageId: string; why: string; feel: string; steps: string[]; got: string; overdone: string; motion: FaultMotion; /** where this fix should end up, if not the reference swing */ to?: FaultMotion }
+/** One swing thought and how to rehearse it, for one kind of shot. */
+export interface Use { label: string; thought: string; beat: string[]; explain: string; steps: string[]; got: string; overdone: string; size: Size; watch: string }
 export interface Profile {
   /** where the numbers came from, and what they can't tell */ source: string;
-  thought: string; beat: string[]; explain: string; summary: string;
+  uses: Use[]; summary: string;
   /** what the videos showed, checked against the model by a test: inches */ seen: { headTop: number; hipsTop: number; hipsBall: number };
   fixes: Fix[];
   /** what each swing thought did, newest first */ tries?: { thought: string; better: string; still: string }[];

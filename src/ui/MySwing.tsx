@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { today, useMemory } from '../coach/memory';
 import { solve } from '../biomech/solver';
 import { T_IMPACT } from '../biomech/keys';
@@ -20,20 +20,26 @@ const hips = (n: number) => Math.abs(n) < .5 ? 'in place' : `${inch(n)} ${n > 0 
 
 export function MySwing() {
   const w = useSide(), { mine, fixed, set } = useUI(), { data, setThought } = useMemory(), me = MINE!, last = MY_STEPS.length - 1;
+  const [shot, setShot] = useState(me.uses[0].label), use = me.uses.find(u => u.label === shot)!;
   const show = (i: number) => showFault(MY_STEPS[i].id);
   useEffect(() => { useUI.setState({ view: 'line', inset: 'face' }); }, []);
   useEffect(() => show(mine), [mine]);
-  const names = ['Your usual swing', ...me.fixes.map(f => f.name)], fix = mine > 0 ? me.fixes[mine - 1] : null, using = data.thought?.text === me.thought;
+  const names = ['Your usual swing', ...me.fixes.map(f => f.name)], fix = mine > 0 ? me.fixes[mine - 1] : null, using = data.thought?.text === use.thought;
   const you = numbers(0), here = numbers(mine), ref = numbers(last);
   const level = (n: number) => n < -8 ? 'past level' : n < 5 ? 'level' : n < 18 ? 'just short of level' : 'short of level', turned = (n: number) => n < 12 ? 'barely' : n < 25 ? 'partly' : 'clearly';
   const rows: [string, (n: typeof you) => string][] = [
     ['Head at the top', n => head(n.headTop)], ['Head at the ball', n => head(n.headBall)], ['Hips at the top', n => hips(n.hipsTop)], ['Club at the top', n => level(n.club)], ['Hips at the ball', n => hips(n.hipsBall)], ['Hips open at the ball', n => turned(n.open)]];
   const cols: [string, typeof you][] = [['You', you], ...(mine > 0 && mine < last ? [['This step', here] as [string, typeof you]] : []), ['Goal', ref]];
   return <>
-    <section className="picture"><h2>Your swing thought</h2><p className="lead">{w(me.thought)}</p>
-      <p className="beat">{me.beat.map(b => <b key={b}>{b}</b>)}</p>
-      <p>{w(me.explain).split('**').map((x, i) => i % 2 ? <strong key={i}>{x}</strong> : x)}</p>
-      <div>{using ? <span className="tag">Your swing thought</span> : <button className="btn solid" onClick={() => setThought({ text: me.thought, stageId: 'top', since: today() })}>Make this my swing thought</button>}</div></section>
+    <section className="picture"><h2>Your swing thought</h2>
+      {me.uses.length > 1 && <Seg label="Kind of shot" value={shot} options={me.uses.map(u => [u.label, u.label] as [string, string])} onChange={setShot} />}
+      <p className="lead">{w(use.thought)}</p>
+      <p className="beat">{use.beat.map(b => <b key={b}>{b}</b>)}</p>
+      <p>{w(use.explain).split('**').map((x, i) => i % 2 ? <strong key={i}>{x}</strong> : x)}</p>
+      <div>{using ? <span className="tag">Your swing thought</span> : <button className="btn solid" onClick={() => setThought({ text: use.thought, stageId: 'top', since: today() })}>Make this my swing thought</button>}</div>
+      <h3 className="big">Rehearse it</h3><ol>{use.steps.map(s => <li key={s}>{w(s)}</li>)}</ol>
+      <dl className="cues"><dt>You’ve got it when</dt><dd>{w(use.got)}</dd><dt>If you overdo it</dt><dd>{w(use.overdone)}</dd></dl>
+      <div><button className="link" onClick={() => showDemo({ size: use.size, view: useUI.getState().view, inset: useUI.getState().inset, win: [0, 1.7] })}>{use.watch}</button></div></section>
     {me.tries && <><h3 className="big">What each thought did</h3>
       <ul className="routine tries">{me.tries.map(t => <li key={t.thought}><b>{w(t.thought)}</b><p><i>Better: </i>{w(t.better)}</p><p><i>Still there: </i>{w(t.still)}</p></li>)}</ul></>}
     {me.model && <><h3 className="big">You and {me.model.name}</h3>
