@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "predev": "node scripts/pose.mjs",
+    "predev": "node scripts/pose.mjs && node scripts/golfer.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/pose.mjs",
+    "prebuild": "node scripts/pose.mjs && node scripts/golfer.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run"

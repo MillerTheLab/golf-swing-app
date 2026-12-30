@@ -1,6 +1,7 @@
 node_modules
 dist
 public/pose/vision_wasm_internal.*
+public/golfer.bin
 .env
 .env.*
 *.tgz

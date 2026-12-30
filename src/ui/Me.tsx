@@ -1,3 +1,4 @@
+import { useUI } from '../store';
 import { useState } from 'react';
 import { today, uid, useMemory, type Session } from '../coach/memory';
 import { missById } from '../content/misses';
@@ -13,6 +14,7 @@ export function Me() {
   const misses = Object.entries(data.misses).sort((a, b) => b[1]! - a[1]!) as [MissId, number][];
   return <div className="panel">
     <h2>Your golf</h2>
+    <button className="btn" onClick={() => useUI.setState({ started: false, fault: null, part: null, solo: null })}>Back to the start screen</button>
     <Seg label="Handedness" value={data.hand} options={[['right', 'I play right-handed'], ['left', 'I play left-handed']]} onChange={h => edit(m => { m.hand = h; })} />
     <h3 className="big">Feels that work for you</h3>
     {feels('worked').length ? <ul className="mem">{feels('worked').map(f => <li key={f.id}><span>{w(f.text)}</span><button className="link" onClick={() => markFeel(f, null)}>Remove</button></li>)}</ul> : <p className="note">None yet. Mark a feel “Works for me” or tell the coach when something clicks.</p>}

@@ -18,7 +18,9 @@ export function Viewer() {
   const pick = (v: View) => ui.set({ view: v, inset: v === 'eyes' ? (ui.inset === 'eyes' ? ui.view === 'eyes' ? 'face' : ui.view : ui.inset) : 'eyes' });
   const swap = () => ui.set({ view: ui.inset, inset: ui.view });
   return <div className="viewer" ref={box}>
-    <Suspense fallback={<p className="loading">Loading the 3D golfer…</p>}><Stage3D /></Suspense>
+    <Suspense fallback={null}><Stage3D /></Suspense>
+    {ui.started && ui.loaded < 1 && <p className="loading" role="status">Loading the 3D golfer…</p>}
+    {ui.started && <>
     <div className="views"><Seg label="Camera" value={ui.view} options={VIEWS} onChange={pick} /></div>
     <button className="inset" style={{ width: ib.w, height: ib.h, right: ib.m, top: ib.m }} onClick={swap} aria-label={`Swap to ${name(ui.inset)} view`}><span>{name(ui.inset)}</span></button>
     {ui.fault && <div className={`iso ${ui.fixed ? 'ok' : 'wrong'}`}><Seg label="Compare" value={ui.fixed ? 'right' : 'wrong'} options={ui.fault.startsWith('mine-') ? [['wrong', ui.mine ? 'With this fix' : 'Your swing'], ['right', 'Goal']] : [['wrong', 'Mistake'], ['right', 'Done right']]} onChange={v => showFault(ui.fault!, v === 'right')} /><button onClick={closeFault}>Close</button></div>}
@@ -37,6 +39,7 @@ export function Viewer() {
         <Numbers />
       </div>}
     </div>
+    </>}
   </div>;
 }
 function Numbers() {

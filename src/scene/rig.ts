@@ -1,14 +1,26 @@
 import * as THREE from 'three';
+import { BODY_BONES, HAND_BONES, JOINTS, REST, SHOE_BONES, STATIONS, spineY, type Body, type Piece, type Side, type Slot } from './body';
+import { pbr, type Finish, type Uniforms } from './materials';
 import { PAIL, type JointName, type Pose } from '../biomech/solver';
 import type { PartId } from '../content/types';
 import type { Look } from '../store';
 
 const V = THREE.Vector3, UP = new V(0, 1, 0);
 const HEAD_LAYER = 1; // hidden from the golfer's own eyes
-type Slot = 'skin' | 'shirt' | 'trouser' | 'shoe' | 'sole' | 'glove' | 'cap' | 'belt' | 'steel' | 'grip' | 'bone' | 'joint' | 'muscle';
 const COLORS: Record<Slot, string> = {
-  skin: '#c98f6b', shirt: '#f4f6f5', trouser: '#27364a', shoe: '#ffffff', sole: '#d9d9d2', glove: '#fbfbfb', cap: '#1f3d6b',
-  belt: '#8a5a34', steel: '#cdd3d8', grip: '#1c1d20', bone: '#efe8d6', joint: '#6fb7d6', muscle: '#c23b3b',
+  skin: '#c68a66', shirt: '#dfe5e7', trouser: '#2b394e', shoe: '#f3f4f2', sole: '#c9ccc8', glove: '#f1f1ee', cap: '#1d3a68',
+  belt: '#6b3f22', steel: '#d3d6da', grip: '#17181b', bone: '#efe8d6', joint: '#6fb7d6', muscle: '#c23b3b', hair: '#2a1b12', lens: '#0b0d12',
+};
+/** What each material is made of. */
+const MADE: Record<Slot, [Finish, THREE.MeshPhysicalMaterialParameters & { line?: boolean }]> = {
+  skin: ['skin', { roughness: .52, sheen: .35, sheenRoughness: .45, sheenColor: new THREE.Color('#ff8f6b'), specularIntensity: .7 }],
+  shirt: ['pique', { roughness: .86, sheen: .5, sheenRoughness: .6, sheenColor: new THREE.Color('#ffffff'), line: true }],
+  trouser: ['twill', { roughness: .78, sheen: .6, sheenRoughness: .5, sheenColor: new THREE.Color('#6f86a8') }],
+  shoe: ['leather', { roughness: .42, clearcoat: .35, clearcoatRoughness: .35 }], sole: ['plain', { roughness: .7 }],
+  glove: ['leather', { roughness: .56 }], cap: ['twill', { roughness: .8, sheen: .5, sheenRoughness: .5, sheenColor: new THREE.Color('#7f9ed0') }],
+  belt: ['leather', { roughness: .45, clearcoat: .4, clearcoatRoughness: .3 }], steel: ['brushed', { roughness: .20, metalness: 1 }], grip: ['rubber', { roughness: .74 }],
+  bone: ['plain', { roughness: .55 }], joint: ['plain', { roughness: .25, clearcoat: .6 }], muscle: ['plain', { roughness: .5 }], hair: ['hair', { roughness: .62, sheen: .6, sheenColor: new THREE.Color('#8a5c3a') }],
+  lens: ['plain', { roughness: .06, metalness: .55, clearcoat: 1, iridescence: .7, iridescenceIOR: 1.6, side: THREE.DoubleSide }],
 };
 const ACCENT = new THREE.Color('#ff7a1a');
 
@@ -27,24 +39,20 @@ const EFFORT: Record<Group, number[]> = {
   calves:   [.4, .5, .5, .5, .6, 1, 1.4, 2, 2.4, 1.6, 1],
 };
 
-const lathe = (pts: [number, number][]) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 32);
+const lathe = (pts: [number, number][]) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 64);
 interface Limb { o: THREE.Object3D; a: JointName; b: JointName; stretch: boolean }
 
 export class GolferRig {
   root = new THREE.Group();
-  private mats = new Map<string, THREE.MeshStandardMaterial>();
+  private mats = new Map<string, THREE.MeshPhysicalMaterial>();
   private limbs: Limb[] = [];
   private flesh: THREE.Object3D[] = []; private bones: THREE.Object3D[] = []; private muscles: { o: THREE.Object3D; g: Group; m: THREE.MeshStandardMaterial }[] = [];
   private place: ((p: Pose) => void)[] = [];
-  private balls: THREE.Object3D[] = [];
-  constructor() { this.torso(); this.arms(); this.legs(); this.head(); this.club(); this.pail(); this.skeleton(); this.muscleMap(); }
+  constructor(private body: Body) { this.frame(); this.clothes(); this.hands(); this.shoes(); this.glasses(); this.club(); this.pail(); this.skeleton(); this.muscleMap(); }
 
-  private mat(part: PartId, slot: Slot) {
-    const k = `${part}:${slot}`; let m = this.mats.get(k);
-    if (!m) {
-      m = new THREE.MeshStandardMaterial({ color: COLORS[slot], roughness: slot === 'steel' ? .28 : .72, metalness: slot === 'steel' ? .85 : 0 });
-      this.mats.set(k, m);
-    }
+  private mat(part: PartId, slot: Slot, baked = false) {
+    const k = `${part}:${slot}${baked ? ':baked' : ''}`; let m = this.mats.get(k);
+    if (!m) { const [f, o] = MADE[slot]; m = pbr(f, { ...o, line: o.line && part === 'spine', color: COLORS[slot], vertexColors: baked, baked }); this.mats.set(k, m); }
     return m;
   }
   private mesh(g: THREE.BufferGeometry, part: PartId, slot: Slot, list = this.flesh, parent: THREE.Object3D = this.root) {
@@ -56,147 +64,98 @@ export class GolferRig {
     const o = this.mesh(lathe(prof), part, slot, list); this.limbs.push({ o, a, b, stretch: true }); return o;
   }
   private ball(part: PartId, slot: Slot, j: JointName, r: number, list = this.flesh) {
-    const o = this.mesh(new THREE.SphereGeometry(r, 20, 14), part, slot, list); this.place.push(p => o.position.copy(p.j[j])); if (slot !== 'joint') this.balls.push(o); return o;
+    const o = this.mesh(new THREE.SphereGeometry(r, 40, 28), part, slot, list); this.place.push(p => o.position.copy(p.j[j])); return o;
   }
 
-  // ----- a lofted trunk: rings follow the spine and blend from pelvis to chest rotation, so twist is visible -----
-  private loft(part: PartId, slot: Slot, rings: { s: number; rx: number; rz: number; dz?: number }[], stripe = false) {
-    const N = 32, g = new THREE.BufferGeometry(), pos = new Float32Array((N + 1) * rings.length * 3), idx: number[] = [];
-    for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < N; i++) {
-      const a = r * (N + 1) + i, b = a + N + 1; idx.push(a, a + 1, b, b, a + 1, b + 1);
-    }
-    g.setIndex(idx); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const m = this.mesh(g, part, slot); m.frustumCulled = false;
-    const q = new THREE.Quaternion(), v = new V(), c = new V();
-    let line: THREE.Mesh | null = null, lp: Float32Array | null = null;
-    if (stripe) { // button line: makes chest direction readable from every camera
-      const lg = new THREE.BufferGeometry(); lp = new Float32Array(rings.length * 6); const li: number[] = [];
-      for (let r = 0; r < rings.length - 1; r++) { const a = r * 2; li.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-      lg.setIndex(li); lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
-      line = this.mesh(lg, part, 'cap'); line.frustumCulled = false; line.castShadow = false;
-    }
+  /** Bones, and where each one rests in the unposed body. */
+  private bones3 = new Map<string, THREE.Bone>(); private frameOf!: THREE.Skeleton;
+  private rack(names: string[], rest: (n: string) => THREE.Vector3) {
+    const list = names.map(() => { const b = new THREE.Bone(); this.root.add(b); return b; });
+    return { list, skeleton: new THREE.Skeleton(list, names.map(n => new THREE.Matrix4().makeTranslation(rest(n).negate()))) };
+  }
+  private skin(piece: Piece, skeleton: THREE.Skeleton, head = false) {
+    const m = new THREE.SkinnedMesh(piece.geo, piece.keys.map(k => this.mat(k.part, k.slot, true)));
+    m.bind(skeleton, new THREE.Matrix4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; if (head) m.layers.set(HEAD_LAYER);
+    this.root.add(m); this.flesh.push(m); return m;
+  }
+  private frame() {
+    const at = (n: string) => {
+      const sp = /^sp(\d)$/.exec(n); if (sp) return new V(0, spineY(STATIONS[+sp[1]]), 0);
+      if (n === 'neck') return new V(...REST.c7).lerp(new V(...REST.head), .30); if (n === 'head') return new V(...REST.head);
+      const base = /Sh0|Ua/.test(n) ? REST.shoulder : /El0|Fa/.test(n) ? JOINTS.elbow : /Hip0|Th/.test(n) ? REST.hip : JOINTS.knee; return new V(n.startsWith('trail') ? -base[0] : base[0], base[1], base[2]);
+    };
+    const { list, skeleton } = this.rack(BODY_BONES, at); BODY_BONES.forEach((n, i) => this.bones3.set(n, list[i])); this.frameOf = skeleton;
+    const b = (n: string) => this.bones3.get(n)!, rest = new Map<string, THREE.Vector3>();
+    for (const s of ['lead', 'trail']) for (const [n, d] of [['Ua', REST.upper], ['Fa', REST.fore], ['Th', REST.thigh], ['Shin', REST.shin]] as const) rest.set(s + n, new V(s === 'lead' ? d[0] : -d[0], d[1], d[2]));
+    /** Swing a bone from its parent's frame onto the line between two joints, with no added twist. */
+    const lay = (n: string, half: string, parent: THREE.Quaternion, a: THREE.Vector3, c: THREE.Vector3, share = .5) => {
+      const o = b(n), r = rest.get(n)!; dir.copy(c).sub(a).normalize(); o.quaternion.setFromUnitVectors(v0.copy(r).applyQuaternion(parent), dir).multiply(parent); o.position.copy(a);
+      b(half).quaternion.slerpQuaternions(parent, o.quaternion, share); b(half).position.copy(a); return o.quaternion;
+    };
+    const dir = new V(), v0 = new V();
     this.place.push(p => {
-      rings.forEach((R, r) => {
-        spinePoint(p, R.s, c); q.slerpQuaternions(p.pelvisQ, p.chestQ, THREE.MathUtils.smoothstep(R.s, .12, .72));
-        for (let i = 0; i <= N; i++) {
-          const a = i / N * Math.PI * 2, sx = Math.sin(a), cz = Math.cos(a);
-          // superellipse: flatter chest and back than a plain ellipse
-          const k = Math.pow(Math.pow(Math.abs(sx), 2.5) + Math.pow(Math.abs(cz), 2.5), -1 / 2.5);
-          v.set(sx * k * R.rx, 0, cz * k * R.rz + (R.dz ?? 0)).applyQuaternion(q).add(c).toArray(pos, (r * (N + 1) + i) * 3);
-        }
-        if (lp) for (const e of [0, 1]) v.set(e ? .011 : -.011, 0, R.rz + (R.dz ?? 0) + .003).applyQuaternion(q).add(c).toArray(lp, (r * 2 + e) * 3);
+      STATIONS.forEach((x, i) => { const o = b(`sp${i}`); spinePoint(p, x, o.position); o.quaternion.slerpQuaternions(p.pelvisQ, p.chestQ, THREE.MathUtils.smoothstep(x, .12, .72)); });
+      b('head').position.copy(p.j.head); b('head').quaternion.copy(p.headQ); b('neck').quaternion.slerpQuaternions(p.chestQ, p.headQ, .45); b('neck').position.lerpVectors(p.j.c7, p.j.head, .30);
+      for (const s of ['lead', 'trail'] as const) {
+        const j = (n: string) => p.j[`${s}${n}` as JointName];
+        lay(`${s}Fa`, `${s}El0`, lay(`${s}Ua`, `${s}Sh0`, p.chestQ, j('Shoulder'), j('Elbow')), j('Elbow'), j('Wrist'));
+        lay(`${s}Shin`, `${s}Kn0`, lay(`${s}Th`, `${s}Hip0`, p.pelvisQ, j('Hip'), j('Knee')), j('Knee'), j('Ankle'));
+      }
+    });
+  }
+  private clothes() {
+    const { shirt, trousers, belt, arm, head, hair, cap } = this.body;
+    for (const x of [shirt, trousers, belt, arm.lead, arm.trail]) this.skin(x, this.frameOf);
+    for (const x of [head, hair, cap]) this.skin(x, this.frameOf, true);
+  }
+  private hands() {
+    const ex = new V(), ey = new V(), ez = new V(), m = new THREE.Matrix4(), dir = new V(), v0 = new V();
+    for (const s of ['lead', 'trail'] as Side[]) for (const grip of [true, false]) {
+      const W = new V(...(grip ? REST.gripWrist : REST.openWrist)), F = new V(...(grip ? REST.gripFore : REST.openFore)), { list: [hand, half, fore], skeleton } = this.rack(HAND_BONES, n => n === 'hand' ? new V() : W.clone()), mesh = this.skin((grip ? this.body.grip : this.body.open)[s], skeleton);
+      this.place.push(p => {
+        mesh.visible = grip === !p.hands; if (!mesh.visible) return; const h = p.j[`${s}Hand`], w = p.j[`${s}Wrist`];
+        if (grip) { ey.copy(p.shaftDir).negate(); ez.copy(w).sub(h); } else { const q = p.hands![s]; ey.copy(q.fingers); ez.copy(q.palm); }
+        ez.addScaledVector(ey, -ez.dot(ey)).normalize(); ex.crossVectors(ey, ez); hand.quaternion.setFromRotationMatrix(m.makeBasis(ex, ey, ez)); hand.position.copy(h);
+        dir.copy(p.j[`${s}Elbow`]).sub(w).normalize(); fore.quaternion.setFromUnitVectors(v0.copy(F).applyQuaternion(hand.quaternion), dir).multiply(hand.quaternion);
+        half.quaternion.slerpQuaternions(hand.quaternion, fore.quaternion, .5); half.position.copy(w); fore.position.copy(w);
       });
-      g.attributes.position.needsUpdate = true; g.computeVertexNormals();
-      // weld the seam normals
-      const n = g.attributes.normal as THREE.BufferAttribute;
-      for (let r = 0; r < rings.length; r++) { const a = r * (N + 1), b = a + N; v.set(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize(); n.setXYZ(a, v.x, v.y, v.z); n.setXYZ(b, v.x, v.y, v.z); }
-      if (line) { line.geometry.attributes.position.needsUpdate = true; line.geometry.computeVertexNormals(); }
-    });
-    return m;
-  }
-  private torso() {
-    this.loft('pelvis', 'trouser', [
-      { s: -.19, rx: .02, rz: .02 }, { s: -.17, rx: .12, rz: .08 }, { s: -.10, rx: .163, rz: .112, dz: -.012 }, { s: 0, rx: .168, rz: .118, dz: -.014 }, { s: .09, rx: .155, rz: .106, dz: -.004 }, { s: .15, rx: .147, rz: .10 },
-    ]);
-    this.loft('pelvis', 'belt', [{ s: .135, rx: .150, rz: .103 }, { s: .14, rx: .154, rz: .107 }, { s: .185, rx: .153, rz: .106 }, { s: .19, rx: .149, rz: .102 }]);
-    this.loft('spine', 'shirt', [
-      { s: .17, rx: .149, rz: .102 }, { s: .28, rx: .144, rz: .100, dz: .002 }, { s: .42, rx: .150, rz: .106, dz: .006 }, { s: .58, rx: .163, rz: .114, dz: .012 },
-      { s: .72, rx: .172, rz: .114, dz: .012 }, { s: .84, rx: .178, rz: .100, dz: .006 }, { s: .92, rx: .172, rz: .080, dz: .004 }, { s: .965, rx: .140, rz: .068 }, { s: 1.0, rx: .088, rz: .060 }, { s: 1.035, rx: .055, rz: .052 },
-    ], true);
-  }
-  private arms() {
-    for (const s of ['lead', 'trail'] as const) {
-      const sh = `${s}Shoulder` as JointName, el = `${s}Elbow` as JointName, wr = `${s}Wrist` as JointName;
-      this.ball('shoulders', 'shirt', sh, .060);
-      this.limb('arms', 'shirt', sh, el, [[.057, -.02], [.058, .12], [.055, .35], [.056, .50], [.0555, .515], [.048, .515]]);
-      this.limb('arms', 'skin', sh, el, [[.044, .45], [.045, .60], [.040, .85], [.036, 1]]);
-      this.ball('elbows', 'skin', el, .0375);
-      this.limb('forearms', 'skin', el, wr, [[.037, 0], [.043, .14], [.044, .28], [.036, .6], [.027, .88], [.026, 1]]);
-      this.ball('wrists', s === 'lead' ? 'glove' : 'skin', wr, .0262);
-      this.hand(s);
     }
   }
-  private hand(s: 'lead' | 'trail') {
-    const slot: Slot = s === 'lead' ? 'glove' : 'skin', g = new THREE.Group(); this.root.add(g); this.flesh.push(g);
-    const add = (geo: THREE.BufferGeometry) => { const m = this.mesh(geo, 'hands', slot, this.flesh, g); return m; };
-    // local frame: +Y toward the butt, +Z from the shaft to the wrist, back of the hand on +X (trail) or -X (lead)
-    const k = s === 'lead' ? -1 : 1, C = (x: number, y: number, z: number) => new V(x * k, y, z);
-    for (let i = 0; i < 4; i++) { // each finger: knuckle on the back of the hand, over the far side, tip tucked under
-      const y = -.030 + i * .0195, r = [.0088, .0094, .0092, .0082][i], lift = .004 * (1 - Math.abs(i - 1.3) / 2);
-      const curve = new THREE.CatmullRomCurve3([C(.020, y + .006, .040), C(.031 + lift, y + .002, .016), C(.026, y, -.012), C(.004, y - .001, -.026), C(-.019, y - .001, -.014), C(-.021, y, .006)]);
-      add(new THREE.TubeGeometry(curve, 22, r, 10)); 
-      const tip = add(new THREE.SphereGeometry(r, 12, 10)); tip.position.copy(C(-.021, y, .006));
-      const kn = add(new THREE.SphereGeometry(r * 1.16, 12, 10)); kn.position.copy(C(.031 + lift, y + .002, .016));
-    }
-    const palm = add(new THREE.SphereGeometry(1, 24, 18)); palm.scale.set(.025, .043, .031); palm.position.copy(C(.007, .004, .037)); palm.rotation.y = k * .35;
-    const thumb = add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([C(-.012, .022, .040), C(-.020, .002, .030), C(-.015, -.022, .020), C(-.008, -.044, .015)]), 16, .0108, 10)); thumb.castShadow = true;
-    const nail = add(new THREE.SphereGeometry(.0106, 12, 10)); nail.position.copy(C(-.008, -.044, .015));
-    const heel = this.limb('hands', slot, `${s}Wrist`, `${s}Hand`, [[.025, 0], [.027, .25], [.028, .5], [.016, .68]]); heel.scale.x = 1;
-    const y = new V(), z = new V(), x = new V(), m = new THREE.Matrix4();
-    // open hand for club-free practice. Local frame: +Y fingers, +Z palm, thumb on k side of X
-    const open = new THREE.Group(); this.root.add(open); this.flesh.push(open);
-    const put = (geo: THREE.BufferGeometry) => this.mesh(geo, 'hands', slot, this.flesh, open), O = (x: number, y: number, z: number) => new V(x * k, y, z);
-    const flat = put(new THREE.SphereGeometry(1, 24, 18)); flat.scale.set(.041, .050, .0145); flat.position.set(0, -.018, 0);
-    for (let i = 0; i < 4; i++) {
-      const fx = .029 - i * .0192, len = [.082, .092, .086, .068][i], r = [.0088, .0092, .009, .008][i];
-      put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([O(fx * .85, .005, 0), O(fx, .03, -.001), O(fx, len, .003)]), 10, r, 10));
-      put(new THREE.SphereGeometry(r, 12, 10)).position.copy(O(fx, len, .003));
-    }
-    put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([O(.022, -.040, .003), O(.045, -.012, .004), O(.052, .024, .003)]), 14, .0105, 10));
-    put(new THREE.SphereGeometry(.0105, 12, 10)).position.copy(O(.052, .024, .003));
-    this.place.push(p => {
-      g.visible = !p.hands; open.visible = !!p.hands;
-      if (p.hands) { const q = p.hands[s]; y.copy(q.fingers); z.copy(q.palm).addScaledVector(y, -q.palm.dot(y)).normalize(); x.crossVectors(y, z); open.quaternion.setFromRotationMatrix(m.makeBasis(x, y, z)); open.position.copy(p.j[`${s}Hand`]); return; }
-      const h = p.j[`${s}Hand`], w = p.j[`${s}Wrist`];
-      y.copy(p.shaftDir).negate(); z.copy(w).sub(h); z.addScaledVector(y, -z.dot(y)).normalize(); x.crossVectors(y, z);
-      g.quaternion.setFromRotationMatrix(m.makeBasis(x, y, z)); g.position.copy(h);
-    });
-  }
-  private legs() {
-    for (const s of ['lead', 'trail'] as const) {
-      const hi = `${s}Hip` as JointName, kn = `${s}Knee` as JointName, an = `${s}Ankle` as JointName;
-      this.ball('hips', 'trouser', hi, .088);
-      this.limb('hips', 'trouser', hi, kn, [[.090, -.02], [.092, .15], [.082, .45], [.068, .8], [.060, 1]]);
-      this.ball('knees', 'trouser', kn, .060);
-      this.limb('knees', 'trouser', kn, an, [[.059, 0], [.064, .18], [.064, .34], [.056, .62], [.052, .9], [.054, .97], [.03, .975]]);
-      this.ball('feet', 'glove', an, .036);
-      const shoe = new THREE.Group(), toe = new THREE.Group(); this.root.add(shoe, toe); this.flesh.push(shoe, toe);
-      const part = (geo: THREE.BufferGeometry, slot: Slot, par: THREE.Object3D, y: number, z: number) => { const m = this.mesh(geo, 'feet', slot, this.flesh, par); m.position.set(0, y, z); return m; };
-      const el = (x: number, y: number, z: number) => { const g = new THREE.SphereGeometry(1, 22, 14); g.scale(x, y, z); return g; };
-      part(el(.042, .040, .105), 'shoe', shoe, .030, -.085); part(el(.038, .046, .058), 'shoe', shoe, .044, -.128);
-      part(el(.044, .010, .110), 'sole', shoe, .002, -.085);
-      part(el(.048, .031, .088), 'shoe', toe, .020, .015); part(el(.050, .010, .092), 'sole', toe, .002, .015);
-      const e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private shoes() {
+    const e = new THREE.Euler(0, 0, 0, 'YXZ');
+    for (const s of ['lead', 'trail'] as Side[]) {
+      const { list: [shoe, toe], skeleton } = this.rack(SHOE_BONES, () => new V()); this.skin(this.body.shoe, skeleton); this.skin(this.body.sole, skeleton);
+      this.limb('feet', 'glove', `${s}Knee`, `${s}Ankle`, [[.001, .80], [.034, .80], [.032, 1.08]]);
       this.place.push(p => {
         const q = p[`${s}FootQ`]; shoe.position.copy(p.j[`${s}Toe`]).y -= .008; shoe.quaternion.copy(q);
-        toe.position.copy(shoe.position); e.setFromQuaternion(q); toe.rotation.set(Math.min(e.x, .25), e.y, 0);
+        toe.position.copy(shoe.position); e.setFromQuaternion(q); toe.quaternion.setFromEuler(e.set(Math.min(e.x, .25), e.y, 0));
       });
     }
   }
-  private head() {
-    const g = new THREE.Group(); this.root.add(g); this.flesh.push(g);
-    const add = (geo: THREE.BufferGeometry, slot: Slot, x: number, y: number, z: number) => { const m = this.mesh(geo, 'head', slot, this.flesh, g); m.position.set(x, y, z); return m; };
-    const skull = add(new THREE.SphereGeometry(1, 32, 24), 'skin', 0, .008, 0); skull.scale.set(.076, .104, .092);
-    const jaw = add(new THREE.SphereGeometry(1, 24, 16), 'skin', 0, -.052, .022); jaw.scale.set(.055, .052, .064);
-    const nose = add(new THREE.ConeGeometry(.013, .034, 10), 'skin', 0, -.012, .096); nose.rotation.x = -.35;
-    for (const k of [-1, 1]) { const ear = add(new THREE.SphereGeometry(1, 12, 10), 'skin', k * .076, -.008, -.006); ear.scale.set(.010, .024, .016); add(new THREE.SphereGeometry(.0085, 10, 8), 'grip', k * .029, .014, .084); }
-    const cap = add(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI * .5), 'cap', 0, .034, -.004); cap.scale.set(.083, .088, .099);
-    const brim = add(new THREE.CylinderGeometry(1, 1, .05, 32, 1), 'cap', 0, .038, .078); brim.scale.set(.070, .12, .078); brim.rotation.x = .12;
-    const neck = this.limb('head', 'skin', 'c7', 'head', [[.056, -.05], [.050, .15], [.047, .5], [.045, .9]]);
-    this.place.push(p => { g.position.copy(p.j.head); g.quaternion.copy(p.headQ); });
-    g.traverse(o => o.layers.set(HEAD_LAYER)); neck.layers.set(HEAD_LAYER);
+  private glasses() {
+    const g = new THREE.Group(), U = 72, H = 14, pos: number[] = [], idx: number[] = []; this.root.add(g); this.flesh.push(g);
+    const at = (u: number, v: number): [number, number, number] => { const a = u * 1.12, top = .0235 - .006 * u * u, low = -.0215 + .010 * u ** 4 + .0165 * Math.exp(-((u / .13) ** 2)); return [Math.sin(a) * .0795, .008 + low + (top - low) * v, .0105 + Math.cos(a) * .0905 - .05 * Math.abs(v - .5) ** 2]; };
+    for (let j = 0; j <= H; j++) for (let i = 0; i <= U; i++) pos.push(...at(i / U * 2 - 1, j / H));
+    for (let j = 0; j < H; j++) for (let i = 0; i < U; i++) { const a = j * (U + 1) + i, b = a + U + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+    const lens = new THREE.BufferGeometry(); lens.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lens.setIndex(idx); lens.computeVertexNormals(); this.mesh(lens, 'head', 'lens', this.flesh, g);
+    const tube = (pts: [number, number, number][], r: number) => this.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new V(...p))), 48, r, 10), 'head', 'grip', this.flesh, g);
+    tube(Array.from({ length: 25 }, (_, i) => at(i / 12 - 1, 1)), .0022);
+    for (const k of [-1, 1]) tube([at(k, .85), [k * .0815, .019, .018], [k * .0835, .016, -.006], [k * .0815, .002, -.030]], .0021);
+    this.place.push(p => { g.position.copy(p.j.head); g.quaternion.copy(p.headQ); }); g.traverse(o => o.layers.set(HEAD_LAYER));
   }
   private club() {
-    const shaft = this.mesh(new THREE.CylinderGeometry(.0062, .0046, 1, 12).translate(0, .5, 0).rotateX(Math.PI), 'club', 'steel');
-    const grip = this.mesh(new THREE.CylinderGeometry(.0135, .0098, .27, 16).translate(0, -.135, 0), 'club', 'grip');
+    const shaft = this.mesh(new THREE.CylinderGeometry(.0062, .0046, 1, 32).translate(0, .5, 0).rotateX(Math.PI), 'club', 'steel');
+    const grip = this.mesh(lathe([[.0001, 0], [.0112, 0], [.0134, -.0022], [.0136, -.008], [.0128, -.03], [.0112, -.14], [.0100, -.262], [.0088, -.268], [.0062, -.2685]].reverse() as [number, number][]), 'club', 'grip');
     const head = new THREE.Group(); this.root.add(head); this.flesh.push(head, shaft, grip);
     // iron blade in (sole, up) plane, extruded along the face normal, then lofted
     const s = new THREE.Shape(); s.moveTo(-.034, -.018); s.lineTo(.030, -.020); s.quadraticCurveTo(.050, -.016, .050, .008); s.quadraticCurveTo(.049, .036, .036, .037); s.lineTo(-.030, .012); s.quadraticCurveTo(-.038, 0, -.034, -.018);
-    const bg = new THREE.ExtrudeGeometry(s, { depth: .007, bevelEnabled: true, bevelSize: .0025, bevelThickness: .0035, bevelSegments: 3, curveSegments: 14 });
+    const bg = new THREE.ExtrudeGeometry(s, { depth: .007, bevelEnabled: true, bevelSize: .0025, bevelThickness: .0035, bevelSegments: 8, curveSegments: 48 });
     bg.translate(0, 0, -.0095);
     const blade = this.mesh(bg, 'club', 'steel', this.flesh, head); blade.rotation.set(-31 * Math.PI / 180, 0, 0);
-    for (let i = 0; i < 5; i++) { const gr = this.mesh(new THREE.BoxGeometry(.052, .0012, .0012), 'club', 'grip', this.flesh, blade); gr.position.set(.004, -.012 + i * .007, .0012); gr.castShadow = false; }
-    const hosel = this.mesh(new THREE.CylinderGeometry(.0068, .0068, 1, 12).translate(0, .5, 0), 'club', 'steel');
+    for (let i = 0; i < 9; i++) { const gr = this.mesh(new THREE.BoxGeometry(.050, .0007, .0006), 'club', 'grip', this.flesh, blade); gr.position.set(.004, -.0135 + i * .0038, .0009); gr.castShadow = false; }
+    // cavity back: a dark badge set into a raised rim
+    const badge = this.mesh(new THREE.ExtrudeGeometry(s, { depth: .0004, bevelEnabled: false, curveSegments: 32 }), 'club', 'grip', this.flesh, blade); badge.scale.set(.74, .60, 1); badge.position.set(.004, .004, -.0134);
+    const hosel = this.mesh(lathe([[.0052, 0], [.0070, .05], [.0070, .80], [.0074, .81], [.0074, .97], [.0058, 1]]), 'club', 'steel');
     const m = new THREE.Matrix4(), up = new V(), sole = new V(), a = new V(), b = new V(), lie = 62 * Math.PI / 180;
     this.place.push(p => {
       head.visible = shaft.visible = grip.visible = hosel.visible = !p.hands; if (p.hands) return;
@@ -214,12 +173,12 @@ export class GolferRig {
     });
   }
   private pail() {
-    const { r, h } = PAIL, g = new THREE.Group(), wall = new THREE.MeshStandardMaterial({ color: '#c8322b', roughness: .45, side: THREE.DoubleSide });
+    const { r, h } = PAIL, g = new THREE.Group(), wall = new THREE.MeshPhysicalMaterial({ color: '#c8322b', roughness: .35, clearcoat: .6, clearcoatRoughness: .2, side: THREE.DoubleSide });
     this.root.add(g);
     const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; g.add(o); return o; };
     add(lathe([[.001, -h / 2], [r * .74, -h / 2], [r, h / 2]]), wall);
-    add(new THREE.TorusGeometry(r, .006, 8, 36).rotateX(Math.PI / 2), wall).position.y = h / 2;
-    const water = add(new THREE.CircleGeometry(r * .93, 32).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#58b4e8', roughness: .12 }));
+    add(new THREE.TorusGeometry(r, .006, 16, 96).rotateX(Math.PI / 2), wall).position.y = h / 2;
+    const water = add(new THREE.CircleGeometry(r * .93, 64).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: '#58b4e8', roughness: .04, clearcoat: 1 }));
     const x = new V(), m = new THREE.Matrix4();
     this.place.push(p => {
       g.visible = !!p.bucket; if (!p.bucket) return;
@@ -241,7 +200,7 @@ export class GolferRig {
     // vertebrae: 5 lumbar, 12 thoracic, 7 cervical
     const c = new V(), d = new V(), q = new THREE.Quaternion();
     const vert = (s: number, r: number, part: PartId, neck = false) => {
-      const o = this.mesh(new THREE.CylinderGeometry(r, r, .013, 14), part, 'bone', L);
+      const o = this.mesh(new THREE.CylinderGeometry(r, r, .013, 32), part, 'bone', L);
       if (neck) o.layers.set(HEAD_LAYER);
       this.place.push(p => {
         if (neck) { c.lerpVectors(p.j.c7, p.j.head, s); q.slerpQuaternions(p.chestQ, p.headQ, s); } else { spinePoint(p, s, c); q.slerpQuaternions(p.pelvisQ, p.chestQ, THREE.MathUtils.smoothstep(s, .12, .72)); }
@@ -254,18 +213,18 @@ export class GolferRig {
     // ribs
     for (let i = 0; i < 8; i++) {
       const s = .50 + i * .057, w = [.118, .13, .137, .14, .137, .126, .108, .08][i];
-      const o = this.mesh(new THREE.TorusGeometry(1, .036, 6, 30), 'spine', 'bone', L); o.scale.set(w, w * .72, .16);
+      const o = this.mesh(new THREE.TorusGeometry(1, .036, 12, 72), 'spine', 'bone', L); o.scale.set(w, w * .72, .16);
       this.place.push(p => { spinePoint(p, s, c); o.position.copy(c); o.quaternion.copy(p.chestQ).multiply(q.setFromAxisAngle(new V(1, 0, 0), Math.PI / 2 + .22)); });
     }
     for (const k of [-1, 1]) {
-      const il = this.mesh(new THREE.TorusGeometry(.058, .015, 8, 22, Math.PI * 1.25), 'pelvis', 'bone', L);
+      const il = this.mesh(new THREE.TorusGeometry(.058, .015, 16, 48, Math.PI * 1.25), 'pelvis', 'bone', L);
       this.place.push(p => { il.position.copy(p.j.pelvis).add(d.set(k * .068, .035, 0).applyQuaternion(p.pelvisQ)); il.quaternion.copy(p.pelvisQ).multiply(q.setFromEuler(new THREE.Euler(0, k * 1.05, k * .3))); });
     }
   }
   private muscleMap() {
     const make = (g: Group, part: PartId, size: [number, number, number], place: (p: Pose, o: THREE.Object3D) => void) => {
       const m = new THREE.MeshStandardMaterial({ color: COLORS.muscle, roughness: .6, transparent: true });
-      const o = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 14), m); o.scale.set(...size); o.userData.part = part; this.root.add(o);
+      const o = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), m); o.scale.set(...size); o.userData.part = part; this.root.add(o);
       this.muscles.push({ o, g, m }); this.place.push(p => place(p, o));
     };
     const d = new V(), mid = new V(), q = new THREE.Quaternion();
@@ -293,21 +252,21 @@ export class GolferRig {
     this.bones.forEach(o => { o.visible = see; });
     this.muscles.forEach(m => { m.o.visible = look === 'muscle' && !hidden.includes(m.o.userData.part); });
     // a picked joint swells slightly so small ones (wrists) still read at a distance
-    this.balls.forEach(o => o.scale.setScalar(o.userData.part === part && ['wrists', 'elbows', 'knees'].includes(part!) ? 1.32 : 1));
     for (const [k, m] of this.mats) {
       const [p, slot] = k.split(':') as [PartId, Slot], bone = slot === 'bone' || slot === 'joint';
-      const picked = p === part, ghost = isolate && part && !picked;
+      const picked = p === part, u = m.userData.u as Uniforms; u.uSwell.value = picked && !bone && ['wrists', 'elbows', 'knees'].includes(p) ? .008 : 0;
+      const ghost = isolate && part && !picked;
       let op = bone || p === 'club' ? 1 : look === 'xray' ? .16 : look === 'muscle' ? .10 : 1;
       if (ghost) op = bone ? .14 : Math.min(op, .10);
       if (picked && !bone && see) op = .45;
-      m.color.set(COLORS[slot]); m.emissive.set(0); if (picked) { m.color.lerp(ACCENT, .82); m.emissive.copy(ACCENT).multiplyScalar(.18); }
+      m.color.set(COLORS[slot]); m.emissive.set(0); u.uLine.value = slot === 'shirt' && p === 'spine' && !picked ? 1 : 0; if (picked) { m.color.lerp(ACCENT, .82); m.emissive.copy(ACCENT).multiplyScalar(.18); }
       m.transparent = op < 1; m.opacity = op; m.depthWrite = op >= 1; m.visible = !hidden.includes(p); m.needsUpdate = true;
     }
   }
   /** Turn this rig into a see-through outline of the correct swing, invisible to the golfer's own eyes. */
   asGhost() {
-    const m = new THREE.MeshBasicMaterial({ color: '#2f8fff', transparent: true, opacity: .30, depthWrite: false });
-    this.root.traverse(o => { o.layers.set(HEAD_LAYER); o.renderOrder = 2; if ((o as THREE.Mesh).isMesh) { const x = o as THREE.Mesh; x.material = m; x.castShadow = x.receiveShadow = false; } });
+    const m = new THREE.MeshBasicMaterial({ toneMapped: false, color: '#2f8fff', transparent: true, opacity: .30, depthWrite: false });
+    this.root.traverse(o => { o.layers.set(HEAD_LAYER); o.renderOrder = 2; if ((o as THREE.Mesh).isMesh) { const x = o as THREE.Mesh; x.material = Array.isArray(x.material) ? x.material.map(() => m) : m; x.castShadow = x.receiveShadow = false; } });
     this.bones.forEach(o => { o.visible = false; }); this.muscles.forEach(x => { x.o.visible = false; });
     return this;
   }

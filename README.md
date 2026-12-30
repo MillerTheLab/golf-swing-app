@@ -9,12 +9,14 @@ Learn the swing from inside your own body: a 3D golfer seen through its own eyes
 
 The video tracker needs three files in `public/pose/`. Google's MediaPipe `pose_landmarker_full` model (saved as `.bin`) is committed. The two `vision_wasm_internal` files are copied from the installed package by `scripts/pose.mjs` before `dev` and `build`.
 
+The golfer is sculpted in code (`src/scene/body.ts`) and packed into `public/golfer.bin` by `scripts/golfer.mjs`, which runs before `dev` and `build` whenever the sculpting code has changed.
+
 ## Architecture
 
 | Folder | Job |
 |---|---|
 | `src/biomech` | Reference swing. `keys.ts` holds 13 authored key poses, `solver.ts` turns any instant into a full pose (monotone splines, two-bone IK, clubhead fitted to the ball). No rendering. |
-| `src/scene` | Golfer mesh, skeleton, muscles, club, course, cameras, inset view. |
+| `src/scene` | Sculpted golfer, materials, skeleton, muscles, club, course and sky lighting, cameras, inset view. |
 | `src/content` | `mine.ts` defines a personal swing profile: one golfer's measured offsets from the reference, removed fix by fix in "My swing". The data goes in `mine.local.ts`, which git ignores; without it the section is hidden. `posture.ts` holds each stage standing tall, bowed over and with the club. `bucket.ts` holds the master picture and how it answers each mistake. `faults.ts` holds the 22 mistakes the golfer can perform (offsets from the reference swing). `practice.ts` holds the no-club routine, range drills and half-to-full ladder. Stages, feels, body parts and misses as typed data. Edit the teaching here. `{L}`/`{R}` mean lead/trail side. |
 | `src/coach` | `memory.ts` (golfer memory), `engine.ts` (built-in coach, Claude prompt, reply validation), `host.ts` (the only file that knows where the app runs). |
 | `src/video` | `pose.ts` (MediaPipe tracking), `analyze.ts` (key frames, measurements, single priority). |

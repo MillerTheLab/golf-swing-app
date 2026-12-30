@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Line, OrbitControls } from '@react-three/drei';
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, use, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { BALL, CLUB, TEE, solve, type JointName, type Pose } from '../biomech/solver';
 import { SWING_END, T_IMPACT } from '../biomech/keys';
@@ -9,7 +9,8 @@ import { partById } from '../content/parts';
 import { STAGES } from '../content/stages';
 import { clock, swingOptions, useUI, type View } from '../store';
 import { useMemory } from '../coach/memory';
-import { Course } from './Course';
+import { ballGeometry, Course, SUN } from './Course';
+import { loadBody } from './load';
 import { Fire, Water } from './Fire';
 import { insetBox } from './inset';
 import { GolferRig } from './rig';
@@ -57,8 +58,16 @@ function rolled(t: number) {
   if (t <= LEAVE) return at(t);
   const p = at(LEAVE), v = p.clone().sub(at(LEAVE - .01)).multiplyScalar(100); return p.addScaledVector(v, .22 * (1 - Math.exp(-(t - LEAVE) / .22)));
 }
+/** Start screen: drift slowly around the golfer, who is placed clear of the words. */
+function drift(cam: THREE.PerspectiveCamera, time: number, k: number, aspect: number) {
+  const wide = aspect > 1, a = 1.02 + .34 * Math.sin(time * .11), d = wide ? 4.3 : 6.1, at = new THREE.Vector3(0, wide ? 1.0 : .62, .15);
+  cam.aspect = aspect; cam.near = .1; cam.fov = 36; cam.up.set(0, 1, 0); cam.position.set(Math.cos(a) * d * k, .95 + .22 * Math.sin(time * .17), Math.sin(a) * d + .15); cam.lookAt(at); cam.layers.set(0); cam.layers.enable(1);
+  const w = 1000 * aspect; if (wide) cam.setViewOffset(w, 1000, -w * .20 * k, 0, w, 1000); else cam.setViewOffset(w, 1000, 0, 90, w, 1000); cam.updateProjectionMatrix();
+}
 function Swing() {
-  const rig = useMemo(() => new GolferRig(), []), right = useMemo(() => new GolferRig().asGhost(), []);
+  const model = use(loadBody()), rig = useMemo(() => new GolferRig(model), [model]), right = useMemo(() => new GolferRig(model).asGhost(), [model]), dimples = useMemo(() => ballGeometry(), []);
+  const started = useUI(s => s.started);
+  useEffect(() => { useUI.setState({ loaded: 1 }); }, []);
   const { look: skin, part, isolate, hidden, layers, solo, stage, mode, size: length, step, upright, prop, fault: faultId, fixed, ghost } = useUI(), bare = mode !== 'club';
   const opts = useMemo(() => swingOptions(), [mode, length, step, upright, faultId, fixed]), roller = useRef<THREE.Mesh>(null);
   const hand = useMemory(s => s.data.hand), k = hand === 'right' ? 1 : -1;
@@ -67,12 +76,13 @@ function Swing() {
   const { camera, gl, scene, size } = useThree(), view = useUI(s => s.view);
   useEffect(() => rig.setLook(skin, part, isolate, hidden), [rig, skin, part, isolate, hidden]);
   useEffect(() => {
+    if (!started) return; (camera as THREE.PerspectiveCamera).clearViewOffset();
     look.yaw = look.pitch = 0;
     if (view !== 'eyes') { const s = shot(view, prop === 'fire'); place(camera as THREE.PerspectiveCamera, view, solve(0), k, size.width / size.height, prop === 'fire'); if (controls.current) { controls.current.target.set(s.at[0] * k, s.at[1], s.at[2]); controls.current.update(); } }
-  }, [view, k, camera, prop === 'fire']);
+  }, [view, k, camera, prop === 'fire', started]);
   useEffect(() => { if (view !== 'eyes') { const c = camera as THREE.PerspectiveCamera; c.fov = fitFov(size.width / size.height); c.updateProjectionMatrix(); } }, [size, view, camera]);
 
-  useFrame((_, dt) => {
+  useFrame(({ clock: wall }, dt) => {
     clock.tick(dt);
     const t = clock.t, s = useUI.getState(), pose = solve(t, s.solo, swingOptions(s)); rig.update(pose, s.stage);
     const wrong = s.fault && !s.fixed ? faultById(s.fault) : undefined;
@@ -88,6 +98,7 @@ function Swing() {
     }
     // main view
     const cam = camera as THREE.PerspectiveCamera;
+    if (!s.started) { drift(cam, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : wall.elapsedTime, k, size.width / size.height); gl.setViewport(0, 0, size.width, size.height); gl.setScissorTest(false); gl.render(scene, cam); return; }
     if (s.view === 'eyes') place(cam, 'eyes', pose, k, size.width / size.height);
     gl.setViewport(0, 0, size.width, size.height); gl.setScissorTest(false); gl.autoClear = true; gl.render(scene, cam);
     gl.shadowMap.autoUpdate = false; // same light, same instant: reuse the shadow map
@@ -110,58 +121,64 @@ function Swing() {
   return <>
     <group scale={[k, 1, 1]}>
       <primitive object={rig.root} /><primitive object={right.root} />
-      <mesh ref={ball} castShadow><sphereGeometry args={[.0214, 24, 16]} /><meshStandardMaterial color="#ffffff" roughness={.35} /></mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[5, .006, BALL.z]}><planeGeometry args={[10, .012]} /><meshBasicMaterial color="#fff" transparent opacity={.75} /></mesh>
-      {layers.path && !part && bare && mode !== 'crossed' && <>
+      <mesh ref={ball} castShadow receiveShadow><primitive object={dimples} attach="geometry" /><meshPhysicalMaterial color="#f6f6f2" roughness={.38} clearcoat={1} clearcoatRoughness={.12} /></mesh>
+      <mesh visible={started} rotation-x={-Math.PI / 2} position={[5, .024, BALL.z]}><planeGeometry args={[10, .012]} /><meshBasicMaterial color="#fff" transparent opacity={.75} /></mesh>
+      {started && layers.path && !part && bare && mode !== 'crossed' && <>
         <Line points={track('leadHand', 0, .85)} color="#3fa9f5" lineWidth={2.4} transparent opacity={.75} />
         <Line points={track('leadHand', .85, 1.19)} color="#ff7a1a" lineWidth={3.2} />
         <Line points={track('leadHand', 1.18, SWING_END)} color="#ffffff" lineWidth={1.6} transparent opacity={.5} />
       </>}
-      {layers.path && shown && <>
+      {started && layers.path && shown && <>
         <Line points={ideal} color="#3fa9f5" lineWidth={fixed ? 3.6 : 2.4} transparent opacity={.85} />
         {!fixed && shown.motion !== shown.target && <Line points={track('clubhead', ...shown.win)} color="#e5352b" lineWidth={3.6} />}
       </>}
-      {layers.path && !part && !bare && !shown && <>
+      {started && layers.path && !part && !bare && !shown && <>
         <Line points={track('clubhead', 0, .88)} color="#3fa9f5" lineWidth={2.4} transparent opacity={.75} />
         <Line points={track('clubhead', .85, 1.19)} color="#ff7a1a" lineWidth={3.2} />
         <Line points={track('clubhead', 1.18, SWING_END)} color="#ffffff" lineWidth={1.6} transparent opacity={.5} />
       </>}
       {upright && <group position={[TEE.x, 0, TEE.z]}><mesh position-y={TEE.y / 2} castShadow><cylinderGeometry args={[.009, .012, TEE.y, 12]} /><meshStandardMaterial color="#f4f6f5" /></mesh><mesh position-y={TEE.y + .02} castShadow><sphereGeometry args={[.034, 24, 16]} /><meshStandardMaterial color="#ff7a1a" roughness={.5} /></mesh></group>}
-      {bare && !upright && <mesh rotation-x={-Math.PI / 2} position={[BALL.x, .009, BALL.z]}><circleGeometry args={[.032, 32]} /><meshBasicMaterial color="#ff7a1a" /></mesh>}
+      {bare && !upright && <mesh rotation-x={-Math.PI / 2} position={[BALL.x, .027, BALL.z]}><circleGeometry args={[.032, 32]} /><meshBasicMaterial color="#ff7a1a" /></mesh>}
       {prop === 'fire' && <Fire wet={mode === 'bucket'} />}{mode === 'bucket' && <Water size={length} />}
-      {prop === 'towel' && <mesh position={[BALL.x - .152 - .09, .006, BALL.z]} receiveShadow><boxGeometry args={[.18, .012, .36]} /><meshStandardMaterial color="#ffffff" roughness={1} /></mesh>}
-      {prop === 'rods' && [.215, BALL.z + .13].map(z => <mesh key={z} position={[.05, .012, z]} rotation-z={Math.PI / 2} castShadow><cylinderGeometry args={[.007, .007, 1.1, 10]} /><meshStandardMaterial color="#ff7a1a" /></mesh>)}
-      {prop === 'roller' && <mesh ref={roller} castShadow><sphereGeometry args={[.0214, 24, 16]} /><meshStandardMaterial color="#ffd23f" roughness={.35} /></mesh>}
-      {trails.filter(j => !bare || j !== 'clubhead').map(j => <group key={j}>
+      {prop === 'towel' && <mesh position={[BALL.x - .152 - .09, .014, BALL.z]} receiveShadow castShadow><boxGeometry args={[.18, .024, .36]} /><meshStandardMaterial color="#ffffff" roughness={1} /></mesh>}
+      {prop === 'rods' && [.215, BALL.z + .13].map(z => <mesh key={z} position={[.05, .022, z]} rotation-z={Math.PI / 2} castShadow><cylinderGeometry args={[.007, .007, 1.1, 24]} /><meshPhysicalMaterial color="#ff7a1a" roughness={.3} clearcoat={.8} /></mesh>)}
+      {prop === 'roller' && <mesh ref={roller} castShadow><primitive object={dimples} attach="geometry" /><meshPhysicalMaterial color="#ffd23f" roughness={.38} clearcoat={1} clearcoatRoughness={.12} /></mesh>}
+      {started && trails.filter(j => !bare || j !== 'clubhead').map(j => <group key={j}>
         <Line points={track(j, 0, SWING_END)} color="#ffffff" lineWidth={1.6} transparent opacity={.55} depthTest={false} />
         <Line points={track(j, w0, w1)} color="#ff7a1a" lineWidth={5} depthTest={false} />
       </group>)}
       {layers.plane && !bare && !upright && <mesh quaternion={planeQ} position={[0, .78, BALL.z - .78 / Math.tan(CLUB.lie * Math.PI / 180)]}>
         <ringGeometry args={[.05, 1.55, 64]} /><meshBasicMaterial color="#3fa9f5" transparent opacity={.2} side={THREE.DoubleSide} depthWrite={false} /></mesh>}
       {layers.pressure && <>
-        <mesh ref={lp} rotation-x={-Math.PI / 2} position={[.24, .012, .07]}><circleGeometry args={[.13, 40]} /><meshBasicMaterial color="#ff7a1a" transparent depthWrite={false} /></mesh>
-        <mesh ref={tp} rotation-x={-Math.PI / 2} position={[-.23, .012, .07]}><circleGeometry args={[.13, 40]} /><meshBasicMaterial color="#ff7a1a" transparent depthWrite={false} /></mesh>
+        <mesh ref={lp} rotation-x={-Math.PI / 2} position={[.24, .027, .07]}><circleGeometry args={[.13, 40]} /><meshBasicMaterial color="#ff7a1a" transparent depthWrite={false} /></mesh>
+        <mesh ref={tp} rotation-x={-Math.PI / 2} position={[-.23, .027, .07]}><circleGeometry args={[.13, 40]} /><meshBasicMaterial color="#ff7a1a" transparent depthWrite={false} /></mesh>
       </>}
       {layers.face && !bare && <group ref={face}>
         <mesh position-x={.17} rotation-z={-Math.PI / 2}><cylinderGeometry args={[.007, .007, .26, 10]} /><meshBasicMaterial color="#e5352b" /></mesh>
         <mesh position-x={.33} rotation-z={-Math.PI / 2}><coneGeometry args={[.024, .07, 16]} /><meshBasicMaterial color="#e5352b" /></mesh>
       </group>}
     </group>
-    {view !== 'eyes' && <OrbitControls ref={controls} target={(([x, y, z]) => [x * k, y, z] as V3)(shot(view, prop === 'fire').at)} minDistance={.6} maxDistance={9} maxPolarAngle={1.62} enableDamping={false} />}
+    {started && view !== 'eyes' && <OrbitControls ref={controls} target={(([x, y, z]) => [x * k, y, z] as V3)(shot(view, prop === 'fire').at)} minDistance={.6} maxDistance={9} maxPolarAngle={1.62} enableDamping={false} />}
   </>;
 }
 
+/** Watch real frame times and trade detail for smoothness on slower devices. Never trades back, so it can't flicker. */
+function Pace({ slower }: { slower: () => void }) {
+  const f = useRef({ n: 0, t: 0 });
+  useFrame((_, dt) => { const q = f.current; if (document.hidden || dt > .5) return; q.n++; q.t += dt; if (q.n < 45) return; if (q.t / q.n > 1 / 34) slower(); q.n = q.t = 0; });
+  return null;
+}
 export default function Stage3D() {
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  return <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 74, near: .04, far: 900 }} gl={{ antialias: true, preserveDrawingBuffer: false }}
+  const drag = useRef<{ x: number; y: number } | null>(null), phone = matchMedia('(pointer: coarse)').matches;
+  const [tier, setTier] = useState(phone ? 1 : 0), dpr: [number, number] = [1, [2, 2, 1.5, 1][tier]], R = 2.5;
+  return <Canvas shadows="percentage" dpr={dpr} camera={{ fov: 74, near: .04, far: 900 }} gl={{ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.02 }}
     aria-label="3D golfer" role="img" style={{ touchAction: 'none' }}
     onPointerDown={e => { if (useUI.getState().view === 'eyes') { drag.current = { x: e.clientX, y: e.clientY }; (e.target as Element).setPointerCapture?.(e.pointerId); } }}
     onPointerMove={e => { if (!drag.current) return; look.yaw += (e.clientX - drag.current.x) * .004; look.pitch += (e.clientY - drag.current.y) * .004; look.yaw = THREE.MathUtils.clamp(look.yaw, -1.7, 1.7); look.pitch = THREE.MathUtils.clamp(look.pitch, -.7, 1.9); drag.current = { x: e.clientX, y: e.clientY }; }}
     onPointerUp={() => { drag.current = null; }} onDoubleClick={() => { look.yaw = look.pitch = 0; }}>
-    <fog attach="fog" args={['#dfe3d6', 60, 330]} />
-    <hemisphereLight args={['#dff0ff', '#6d8a4c', 1.5]} />
-    <directionalLight position={[-3.2, 6, 4.2]} intensity={2.6} color="#fff0d6" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-.0004} shadow-normalBias={.012}
-      shadow-camera-left={-2.4} shadow-camera-right={2.4} shadow-camera-top={2.6} shadow-camera-bottom={-1.6} shadow-camera-far={14} />
-    <Course /><Swing />
+    <fog attach="fog" args={['#d3d8cf', 80, 480]} />
+    <directionalLight position={SUN.clone().multiplyScalar(8)} intensity={3.6} color="#ffe9c9" castShadow shadow-mapSize={tier < 2 ? [2048, 2048] : [1024, 1024]} shadow-bias={-.0005} shadow-normalBias={.005} shadow-radius={2.2}
+      shadow-camera-left={-R} shadow-camera-right={R} shadow-camera-top={R + .2} shadow-camera-bottom={-1.7} shadow-camera-far={15} />
+    <Course tier={tier} /><Suspense fallback={null}><Swing /><Pace slower={() => setTier(t => Math.min(3, t + 1))} /></Suspense>
   </Canvas>;
 }

@@ -15,6 +15,7 @@ export type Look = 'body' | 'xray' | 'muscle';
 export interface Layers { path: boolean; plane: boolean; pressure: boolean; face: boolean }
 
 interface UI {
+  /** start screen passed, and how much of the 3D golfer has arrived (0-1) */ started: boolean; loaded: number;
   tab: Tab; stage: number; view: View; inset: View; look: Look; layers: Layers;
   part: PartId | null; isolate: boolean; hidden: PartId[]; solo: Solo;
   speed: number; loop: 'swing' | 'stage' | 'window'; playing: boolean;
@@ -25,7 +26,7 @@ interface UI {
   toggleHidden: (p: PartId) => void;
 }
 export const useUI = create<UI>((set) => ({
-  tab: 'lesson', stage: 0, view: 'eyes', inset: 'face', look: 'body',
+  started: false, loaded: 0, tab: 'lesson', stage: 0, view: 'eyes', inset: 'face', look: 'body',
   layers: { path: true, plane: false, pressure: false, face: false },
   part: null, isolate: false, hidden: [], solo: null, speed: .25, loop: 'swing', playing: false,
   mode: 'club', size: 'full', step: false, upright: false, rung: 0, mine: 0, posture: 'tall', prop: null, win: [0, SWING_END], prac: MINE ? 'mine' : 'bucket', fault: null, fixed: false, ghost: true, pick: { bucket: 0, free: 0, drills: 0 },
